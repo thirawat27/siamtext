@@ -6,7 +6,7 @@
 '   '$IMPORT:'siamtext'
 '   PRINT BahtText(1250.5)                 หนึ่งพันสองร้อยห้าสิบบาทห้าสิบสตางค์
 '   PRINT ThaiDate("2026-12-14")           14 ธันวาคม 2569
-'   IF ThaiIdValid("1-1111-11111-11-1") THEN PRINT "ok"
+'   IF ThaiIdValid("1-1111-11111-11-9") THEN PRINT "ok"
 '   PRINT PromptPayPayload("081-234-5678", 100)
 '
 ' Baht in words, Buddhist-era dates, Thai ID and tax numbers, PromptPay QR
@@ -22,12 +22,13 @@
 
 ' An amount of money in Thai words, as on a cheque or a receipt:
 ' BahtText(121.25) is หนึ่งร้อยยี่สิบเอ็ดบาทยี่สิบห้าสตางค์, BahtText(100) is
-' หนึ่งร้อยบาทถ้วน. Rounded to the satang; up to 15 digits of baht.
+' หนึ่งร้อยบาทถ้วน. Rounded to the satang; up to 15 digits of baht, "" for more
+' (and for infinity).
 FUNCTION BahtText$ (amount AS DOUBLE)
-    DIM satang AS DOUBLE, b AS STRING, s AS STRING, r AS STRING
-    satang = INT(ABS(amount) * 100 + 0.5)
-    b = stDigits$(INT(satang / 100))
-    s = stDigits$(satang - INT(satang / 100) * 100)
+    DIM baht AS DOUBLE, satang AS LONG, b AS STRING, s AS STRING, r AS STRING
+    IF NOT stMoney(amount, baht, satang) THEN BahtText$ = "": EXIT FUNCTION
+    b = stDigits$(baht)
+    s = stDigits$(satang)
     IF b = "0" AND s = "0" THEN BahtText$ = "ศูนย์บาทถ้วน": EXIT FUNCTION
     IF amount < 0 THEN r = "ลบ"
     IF b <> "0" THEN r = r + stWords$(b) + "บาท"
@@ -40,9 +41,10 @@ FUNCTION BahtText$ (amount AS DOUBLE)
 END FUNCTION
 
 ' A whole number in Thai words: ThaiNumberText(2021) is สองพันยี่สิบเอ็ด.
-' The decimals are dropped.
+' The decimals are dropped; "" for infinity.
 FUNCTION ThaiNumberText$ (number AS DOUBLE)
     DIM d AS STRING
+    IF NOT (ABS(number) <= 1.7D308) THEN ThaiNumberText$ = "": EXIT FUNCTION
     d = stDigits$(INT(ABS(number)))
     IF d = "0" THEN ThaiNumberText$ = "ศูนย์": EXIT FUNCTION
     IF number <= -1 THEN ThaiNumberText$ = "ลบ" + stWords$(d) ELSE ThaiNumberText$ = stWords$(d)
@@ -153,7 +155,7 @@ END FUNCTION
 '-------------------------------------------------------------------------------
 
 ' -1 when id is a valid 13-digit Thai ID or tax number (its last digit is the
-' check digit). Dashes and spaces are allowed: "1-1111-11111-11-1".
+' check digit). Dashes and spaces are allowed: "1-1111-11111-11-9".
 FUNCTION ThaiIdValid% (id AS STRING)
     DIM d AS STRING, i AS LONG, sum AS LONG
     ThaiIdValid% = 0
@@ -165,7 +167,7 @@ FUNCTION ThaiIdValid% (id AS STRING)
     IF (11 - sum MOD 11) MOD 10 = VAL(RIGHT$(d, 1)) THEN ThaiIdValid% = -1
 END FUNCTION
 
-' A 13-digit ID as it is printed on the card: 1-1111-11111-11-1. Anything
+' A 13-digit ID as it is printed on the card: 1-1111-11111-11-9. Anything
 ' else comes back as it was.
 FUNCTION ThaiIdFormat$ (id AS STRING)
     DIM d AS STRING
@@ -181,28 +183,32 @@ END FUNCTION
 ' The text of a PromptPay QR code (EMVCo, as Thai banks read it) that pays
 ' target: a mobile number (10 digits), a Thai ID or tax number (13 digits)
 ' or an e-wallet ID (15 digits). With an amount above 0 the app fills it in.
+' "" when target is none of these, so that no money goes to a wrong number, and
+' when the amount is under a satang or has more than 15 digits.
 ' Make the QR code from the text with any QR maker.
 '   PromptPayPayload("081-234-5678", 100)
 FUNCTION PromptPayPayload$ (target AS STRING, OPTIONAL amount AS DOUBLE = 0)
-    DIM d AS STRING, tag AS STRING, p AS STRING, a AS STRING
-    d = stOnlyDigits$(target)
-    IF LEN(d) >= 15 THEN
-        tag = "03"
-    ELSEIF LEN(d) >= 13 THEN
+    DIM t AS STRING, d AS STRING, tag AS STRING, p AS STRING, baht AS DOUBLE, satang AS LONG
+    PromptPayPayload$ = ""
+    t = ArabicDigits$(target)
+    d = stOnlyDigits$(t)
+    IF ThaiPhoneValid(t) AND LEN(stPhoneDigits$(t)) = 10 THEN
+        tag = "01": d = "0066" + MID$(stPhoneDigits$(t), 2)
+    ELSEIF ThaiIdValid(t) THEN
         tag = "02"
+    ELSEIF LEN(d) = 15 AND LEN(d) + stCount(t, "-") + stCount(t, " ") = LEN(t) THEN
+        tag = "03"
     ELSE
-        tag = "01"
-        IF LEFT$(d, 1) = "0" THEN d = "66" + MID$(d, 2)
-        d = RIGHT$(STRING$(13, "0") + d, 13)
+        EXIT FUNCTION
     END IF
+    IF NOT stMoney(amount, baht, satang) THEN EXIT FUNCTION
+    IF amount > 0 AND baht = 0 AND satang = 0 THEN EXIT FUNCTION
     p = stTlv$("00", "01")
     IF amount > 0 THEN p = p + stTlv$("01", "12") ELSE p = p + stTlv$("01", "11")
     p = p + stTlv$("29", stTlv$("00", "A000000677010111") + stTlv$(tag, d))
     p = p + stTlv$("58", "TH") + stTlv$("53", "764")
     IF amount > 0 THEN
-        a = stDigits$(INT(amount * 100 + 0.5))
-        IF LEN(a) < 3 THEN a = RIGHT$("00" + a, 3)
-        p = p + stTlv$("54", LEFT$(a, LEN(a) - 2) + "." + RIGHT$(a, 2))
+        p = p + stTlv$("54", stDigits$(baht) + "." + RIGHT$("0" + stDigits$(satang), 2))
     END IF
     p = p + "6304"
     PromptPayPayload$ = p + RIGHT$("000" + HEX$(Crc16Ccitt&(p)), 4)
@@ -235,7 +241,7 @@ FUNCTION ThaiPhoneValid% (phone AS STRING)
     IF LEFT$(d, 1) <> "0" THEN EXIT FUNCTION
     SELECT CASE MID$(d, 2, 1)
         CASE "6", "8", "9": IF LEN(d) = 10 THEN ThaiPhoneValid% = -1
-        CASE "0": ' no area code 0
+        CASE "0", "1": ' no area code 0 or 1
         CASE ELSE: IF LEN(d) = 9 THEN ThaiPhoneValid% = -1
     END SELECT
 END FUNCTION
@@ -341,27 +347,61 @@ END FUNCTION
 
 ' Sorts items(first TO last) in Thai dictionary order.
 SUB ThaiSort (items() AS STRING, OPTIONAL first AS LONG = -2147483647, OPTIONAL last AS LONG = -2147483647)
-    DIM i AS LONG, j AS LONG, lo AS LONG, hi AS LONG, k AS STRING, v AS STRING
+    DIM i AS LONG, a AS LONG, b AS LONG, k AS LONG, n AS LONG, half AS LONG, middle AS LONG, last1 AS LONG
+    DIM lo AS LONG, hi AS LONG, takeA AS LONG
     lo = first: hi = last
     IF lo = -2147483647 THEN lo = LBOUND(items)
     IF hi = -2147483647 THEN hi = UBOUND(items)
-    REDIM keys(lo TO hi) AS STRING
-    FOR i = lo TO hi
-        keys(i) = ThaiSortKey$(items(i))
+    IF hi <= lo THEN EXIT SUB
+    n = hi - lo + 1
+    REDIM keys(0 TO n - 1) AS STRING, old(0 TO n - 1) AS STRING
+    REDIM order(0 TO n - 1) AS LONG, merged(0 TO n - 1) AS LONG
+    FOR i = 0 TO n - 1
+        old(i) = items(lo + i): keys(i) = ThaiSortKey$(old(i)): order(i) = i
     NEXT
-    FOR i = lo + 1 TO hi ' insertion sort: stable
-        k = keys(i): v = items(i): j = i - 1
-        DO WHILE j >= lo
-            IF keys(j) <= k THEN EXIT DO
-            keys(j + 1) = keys(j): items(j + 1) = items(j): j = j - 1
-        LOOP
-        keys(j + 1) = k: items(j + 1) = v
-    NEXT
+    ' merge sort of the places: stable, and long lists stay fast
+    half = 1
+    DO WHILE half < n
+        FOR i = 0 TO n - 1 STEP half * 2
+            middle = i + half: IF middle > n THEN middle = n
+            last1 = i + half * 2: IF last1 > n THEN last1 = n
+            a = i: b = middle
+            FOR k = i TO last1 - 1
+                IF a >= middle THEN
+                    takeA = 0
+                ELSEIF b >= last1 THEN
+                    takeA = -1
+                ELSE
+                    takeA = (keys(order(a)) <= keys(order(b)))
+                END IF
+                IF takeA THEN merged(k) = order(a): a = a + 1 ELSE merged(k) = order(b): b = b + 1
+            NEXT
+        NEXT
+        FOR i = 0 TO n - 1: order(i) = merged(i): NEXT
+        half = half * 2
+    LOOP
+    FOR i = 0 TO n - 1: items(lo + i) = old(order(i)): NEXT
 END SUB
 
 '-------------------------------------------------------------------------------
 ' The module's own
 '-------------------------------------------------------------------------------
+
+' Splits an amount into baht and satang (the sign is left out), rounded half up;
+' 0 for more than 15 digits of baht, infinity or NaN. The baht are taken off
+' first: amount * 100 has more digits than a DOUBLE holds. A typed 1.005 is a
+' little less than that in binary, so a tiny part of the amount is added.
+FUNCTION stMoney% (amount AS DOUBLE, baht AS DOUBLE, satang AS LONG)
+    DIM a AS DOUBLE, tiny AS DOUBLE
+    stMoney% = 0
+    a = ABS(amount)
+    IF NOT (a < 1D15) THEN EXIT FUNCTION
+    tiny = a * 1D-13: IF tiny > 0.001 THEN tiny = 0.001
+    baht = INT(a)
+    satang = INT((a - baht) * 100 + 0.5 + tiny)
+    IF satang = 100 THEN baht = baht + 1: satang = 0
+    stMoney% = -1
+END FUNCTION
 
 ' A whole number >= 0 as its digits, without STR$'s exponent for large ones.
 FUNCTION stDigits$ (n AS DOUBLE)
@@ -471,13 +511,15 @@ FUNCTION stPhoneDigits$ (phone AS STRING)
     stPhoneDigits$ = d
 END FUNCTION
 
-' Reads YYYY-MM-DD; -1 when it is a real date.
+' Reads YYYY-MM-DD, also with a time after it ("2026-12-14 09:00"); -1 when it
+' is a real date.
 FUNCTION stParseDate% (iso AS STRING, y AS LONG, m AS LONG, d AS LONG)
     DIM t AS STRING, dim1 AS LONG
     stParseDate% = 0
     t = LTRIM$(RTRIM$(iso))
     IF LEN(t) < 10 THEN EXIT FUNCTION
     IF MID$(t, 5, 1) <> "-" OR MID$(t, 8, 1) <> "-" THEN EXIT FUNCTION
+    IF LEN(t) > 10 AND MID$(t, 11, 1) <> " " AND MID$(t, 11, 1) <> "T" THEN EXIT FUNCTION
     IF LEN(stOnlyDigits$(LEFT$(t, 4) + MID$(t, 6, 2) + MID$(t, 9, 2))) <> 8 THEN EXIT FUNCTION
     y = VAL(LEFT$(t, 4)): m = VAL(MID$(t, 6, 2)): d = VAL(MID$(t, 9, 2))
     IF m < 1 OR m > 12 OR d < 1 THEN EXIT FUNCTION

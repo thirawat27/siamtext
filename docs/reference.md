@@ -7,8 +7,8 @@ are the module's own and may change.
 
 | | |
 |---|---|
-| `BahtText(amount#)` | money in Thai words. Rounded to the satang (half up); `ถ้วน` when there are no satang; `ศูนย์บาทถ้วน` for 0; `ลบ` before a negative amount. Up to 15 digits of baht |
-| `ThaiNumberText(number#)` | a whole number in Thai words; decimals are dropped |
+| `BahtText(amount#)` | money in Thai words. Rounded to the satang (half up); `ถ้วน` when there are no satang; `ศูนย์บาทถ้วน` for 0; `ลบ` before a negative amount. Up to 15 digits of baht; `""` for more, and for infinity |
+| `ThaiNumberText(number#)` | a whole number in Thai words; decimals are dropped. `""` for infinity |
 | `ThaiDigits(text$)` | 0-9 as ๐-๙; everything else stays |
 | `ArabicDigits(text$)` | ๐-๙ as 0-9; everything else stays |
 
@@ -18,7 +18,8 @@ A 1 in the units is `เอ็ด` when a digit comes before it, also across mil
 
 ## Dates
 
-`date$` is `YYYY-MM-DD` in the Christian era. A date that does not exist gives `""` (or -1).
+`date$` is `YYYY-MM-DD` in the Christian era; a time after it (`2026-12-14 09:00`, or `T` in place
+of the space) is not read. A date that does not exist gives `""` (or -1).
 
 | | |
 |---|---|
@@ -36,14 +37,14 @@ A 1 in the units is `เอ็ด` when a digit comes before it, also across mil
 |---|---|
 | `ThaiIdValid(id$)` | -1 for 13 digits whose last is the check digit: `(11 - (d1*13 + d2*12 + ... + d12*2) MOD 11) MOD 10`. Dashes and spaces may be in it; anything else makes it not valid. The same check is used for tax numbers |
 | `ThaiIdFormat(id$)` | `1-2345-67890-12-1`; anything that is not 13 digits with dashes or spaces comes back as it was |
-| `ThaiPhoneValid(phone$)` | 10 digits starting with 06, 08 or 09, or 9 digits starting with 0 and an area code. `+66` or `66` in front is read as 0. Spaces, `-`, `(`, `)`, `.` and Thai digits are allowed |
+| `ThaiPhoneValid(phone$)` | 10 digits starting with 06, 08 or 09, or 9 digits starting with 0 and an area code (none starts with 0 or 1). `+66` or `66` in front is read as 0. Spaces, `-`, `(`, `)`, `.` and Thai digits are allowed |
 | `ThaiPhoneFormat(phone$)` | `081-234-5678`, `02-123-4567` (Bangkok), `053-123-456`; not valid: as it was |
 
 ## PromptPay
 
 | | |
 |---|---|
-| `PromptPayPayload(target$, [amount#])` | the text of a PromptPay QR code. `target$`: a mobile number (sent as `0066` and 9 digits), 13 digits (ID or tax number) or 15 digits (e-wallet). With `amount#` above 0 the code is for one payment of that amount (point of initiation 12), else any amount (11) |
+| `PromptPayPayload(target$, [amount#])` | the text of a PromptPay QR code. `target$`: a mobile number that `ThaiPhoneValid` takes (sent as `0066` and 9 digits), 13 digits that `ThaiIdValid` takes (ID or tax number) or 15 digits (e-wallet); Thai digits, dashes and spaces are allowed. Anything else, a fixed line or a wrong check digit too, gives `""`. With `amount#` above 0 the code is for one payment of that amount (point of initiation 12), else any amount (11). `""` for an amount that rounds to 0.00 or has more than 15 digits of baht |
 | `Crc16Ccitt(text$)` | CRC-16/CCITT-FALSE: start `FFFF`, polynomial `1021`; `HEX$(Crc16Ccitt("123456789"))` is `29B1` |
 
 The payload has the fields `00` (version 01), `01` (11 or 12), `29` (PromptPay: AID

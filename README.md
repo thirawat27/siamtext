@@ -78,7 +78,8 @@ payload$ = PromptPayPayload("1-2345-67890-12-1")    ' a Thai ID or tax number
 ```
 
 The result is the text of the QR code that Thai bank apps read (EMVCo, with its CRC16). Make the
-picture from it with any QR maker. `Crc16Ccitt(text$)` is the check sum it uses.
+picture from it with any QR maker. A target that is not a mobile number, an ID or tax number with the
+right check digit, or a 15-digit e-wallet number gives `""`: check it before you show a code. `Crc16Ccitt(text$)` is the check sum it uses.
 
 ## Thai text on screen
 
