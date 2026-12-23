@@ -36,13 +36,14 @@ qbit install ./siamtext        # or from a copy of this repository
 
 | | |
 |---|---|
+| `ThaiMoney(1234.5)` | `1,234.50` |
 | `BahtText(121.25)` | `หนึ่งร้อยยี่สิบเอ็ดบาทยี่สิบห้าสตางค์`; `BahtText(100)` is `หนึ่งร้อยบาทถ้วน` |
 | `ThaiNumberText(2021)` | `สองพันยี่สิบเอ็ด` |
 | `ThaiDigits("2569")` | `๒๕๖๙` |
 | `ArabicDigits("๒๕๖๙")` | `2569` |
 
-`BahtText` rounds to the satang and writes `เอ็ด` for a 1 in the units after other digits
-(`สิบเอ็ด`, `หนึ่งร้อยเอ็ด`, `หนึ่งล้านเอ็ด`), as on cheques. Negative amounts start with `ลบ`.
+`ThaiMoney` and `BahtText` round to the satang; `BahtText` writes `เอ็ด` for a 1 in the units after other digits
+(`สิบเอ็ด`, `หนึ่งร้อยเอ็ด`, `หนึ่งล้านเอ็ด`), as on cheques, and starts negative amounts with `ลบ`.
 
 ## Dates
 

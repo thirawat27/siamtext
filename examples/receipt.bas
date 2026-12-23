@@ -13,14 +13,10 @@ PRINT ThaiPadRight("รายการ", 18); ThaiPadLeft("จำนวน", 6);
 FOR i = 1 TO 4
     amount# = qty(i) * price(i)
     total# = total# + amount#
-    PRINT ThaiPadRight(item(i), 18); ThaiPadLeft(STR$(qty(i)), 6); ThaiPadLeft(Money$(amount#), 14)
+    PRINT ThaiPadRight(item(i), 18); ThaiPadLeft(STR$(qty(i)), 6); ThaiPadLeft(ThaiMoney(amount#), 14)
 NEXT
 PRINT STRING$(40, "-")
-PRINT ThaiPadRight("รวม", 24); ThaiPadLeft(Money$(total#), 14)
+PRINT ThaiPadRight("รวม", 24); ThaiPadLeft(ThaiMoney(total#), 14)
 PRINT "(" + BahtText(total#) + ")"
 PRINT "โทร " + ThaiPhoneFormat("0812345678") + "  เลขผู้เสียภาษี " + ThaiIdFormat("1234567890121")
 SYSTEM
-
-FUNCTION Money$ (v AS DOUBLE)
-    Money$ = LTRIM$(STR$(INT(v))) + "." + RIGHT$("0" + LTRIM$(STR$(INT(v * 100 + 0.5) MOD 100)), 2)
-END FUNCTION

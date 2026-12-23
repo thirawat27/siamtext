@@ -40,11 +40,27 @@ FUNCTION BahtText$ (amount AS DOUBLE)
     BahtText$ = r
 END FUNCTION
 
+' An amount of money in figures: ThaiMoney(1234.5) is 1,234.50. Rounded to the
+' satang as in BahtText; up to 15 digits of baht, "" for more (and for infinity).
+FUNCTION ThaiMoney$ (amount AS DOUBLE)
+    DIM baht AS DOUBLE, satang AS LONG, b AS STRING, r AS STRING
+    IF NOT stMoney(amount, baht, satang) THEN ThaiMoney$ = "": EXIT FUNCTION
+    b = stDigits$(baht)
+    DO WHILE LEN(b) > 3
+        r = "," + RIGHT$(b, 3) + r
+        b = LEFT$(b, LEN(b) - 3)
+    LOOP
+    r = b + r + "." + RIGHT$("0" + stDigits$(satang), 2)
+    IF amount < 0 AND (baht > 0 OR satang > 0) THEN r = "-" + r
+    ThaiMoney$ = r
+END FUNCTION
+
 ' A whole number in Thai words: ThaiNumberText(2021) is สองพันยี่สิบเอ็ด.
-' The decimals are dropped; "" for infinity.
+' The decimals are dropped; "" for infinity and for more than 9007199254740992,
+' where a DOUBLE no longer holds every digit.
 FUNCTION ThaiNumberText$ (number AS DOUBLE)
     DIM d AS STRING
-    IF NOT (ABS(number) <= 1.7D308) THEN ThaiNumberText$ = "": EXIT FUNCTION
+    IF NOT (ABS(number) <= 9007199254740992#) THEN ThaiNumberText$ = "": EXIT FUNCTION
     d = stDigits$(INT(ABS(number)))
     IF d = "0" THEN ThaiNumberText$ = "ศูนย์": EXIT FUNCTION
     IF number <= -1 THEN ThaiNumberText$ = "ลบ" + stWords$(d) ELSE ThaiNumberText$ = stWords$(d)
@@ -203,6 +219,7 @@ FUNCTION PromptPayPayload$ (target AS STRING, OPTIONAL amount AS DOUBLE = 0)
     END IF
     IF NOT stMoney(amount, baht, satang) THEN EXIT FUNCTION
     IF amount > 0 AND baht = 0 AND satang = 0 THEN EXIT FUNCTION
+    IF baht >= 10000000000# THEN EXIT FUNCTION ' the field of the amount has 13 characters
     p = stTlv$("00", "01")
     IF amount > 0 THEN p = p + stTlv$("01", "12") ELSE p = p + stTlv$("01", "11")
     p = p + stTlv$("29", stTlv$("00", "A000000677010111") + stTlv$(tag, d))
@@ -318,7 +335,7 @@ FUNCTION ThaiSortKey$ (text AS STRING)
         IF stIsLeading(c) AND i + LEN(c) <= LEN(text) THEN
             nx = stChar$(text, i + LEN(c))
             IF stIsConsonant(nx) THEN
-                stem = stem + nx + c: i = i + LEN(c) + LEN(nx): _CONTINUE
+                stem = stem + nx + c: tones = tones + "00": i = i + LEN(c) + LEN(nx): _CONTINUE
             END IF
         END IF
         IF stIsTone(c) THEN
