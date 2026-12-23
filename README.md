@@ -25,6 +25,34 @@ qbit install siamtext          # from the registry
 qbit install ./siamtext        # or from a copy of this repository
 ```
 
+## Showcase
+
+What [`receipt`](examples/receipt.bas) prints: Thai text in columns, the total in words, the date in the
+Buddhist era.
+
+```text
+ร้านกาแฟริมทาง   วันพุธที่ 23 ธันวาคม พ.ศ. 2569
+----------------------------------------
+รายการ             จำนวน           บาท
+กาแฟเย็น                2         90.00
+ชาไทย                  1         40.00
+ขนมปังปิ้ง                3         76.50
+น้ำเปล่า                 2         20.00
+----------------------------------------
+รวม                             226.50
+(สองร้อยยี่สิบหกบาทห้าสิบสตางค์)
+โทร 081-234-5678  เลขผู้เสียภาษี 1-2345-67890-12-1
+```
+
+[`promptpay`](examples/promptpay.bas) checks the number and makes the text of a PromptPay QR code:
+
+```text
+PromptPay number (mobile or Thai ID): 0812345678
+Amount in baht (Enter for any):
+To: 081-234-5678
+00020101021129370016A000000677010111011300668123456785802TH530376463045D82
+```
+
 ## Examples
 
 | | |
