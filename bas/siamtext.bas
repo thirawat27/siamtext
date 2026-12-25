@@ -13,8 +13,20 @@
 ' payloads, Thai digits, phone numbers, the width of Thai text on screen and
 ' a key for sorting Thai words. Text is UTF-8, as QBNex source files are.
 '
-' Names that start with st are the module's own and may change.
+' The rest is in modules of its own, so that a program compiles only what it uses:
+'   siamtext_text     letters with their marks, cleaning, keyboards, CP874
+'   siamtext_words    words, line breaks, wrapping
+'   siamtext_numbers  words back to numbers, English words, VAT, counting
+'   siamtext_dates    dates read back, days from today, holidays, the time in words
+'   siamtext_pay      PromptPay bills, reading payment codes
+'   siamtext_data     provinces, postcodes, banks, account numbers
+'   siamtext_sound    romanization, syllables, soundex
+'
+' The work of some of the functions is done in siamtext_kit, which has them under names
+' for packages (stDate ...). Names that start with st are not for programs.
 '===============================================================================
+
+'$IMPORT:'siamtext_kit'
 
 '-------------------------------------------------------------------------------
 ' Numbers in words
@@ -79,6 +91,7 @@ END FUNCTION
 ' The Thai digits ๐-๙ of text as 0-9.
 FUNCTION ArabicDigits$ (text AS STRING)
     DIM r AS STRING, i AS LONG, a AS LONG
+    IF INSTR(text, CHR$(&HE0) + CHR$(&HB9)) = 0 THEN ArabicDigits$ = text: EXIT FUNCTION
     i = 1
     DO WHILE i <= LEN(text)
         a = ASC(text, i)
@@ -102,21 +115,10 @@ END FUNCTION
 '   "full"     วันจันทร์ที่ 14 ธันวาคม พ.ศ. 2569
 '   "short"    14 ธ.ค. 69
 '   "numeric"  14/12/2569
+'   "day"      14 ธันวาคม
 ' A date that is not valid gives "".
 FUNCTION ThaiDate$ (isoDate AS STRING, OPTIONAL style AS STRING = "long")
-    DIM y AS LONG, m AS LONG, d AS LONG, be AS STRING
-    IF NOT stParseDate(isoDate, y, m, d) THEN ThaiDate$ = "": EXIT FUNCTION
-    be = LTRIM$(STR$(y + 543))
-    SELECT CASE LCASE$(style)
-        CASE "full"
-            ThaiDate$ = "วัน" + ThaiWeekdayName$(stWeekday(y, m, d)) + "ที่ " + LTRIM$(STR$(d)) + " " + ThaiMonthName$(m) + " พ.ศ. " + be
-        CASE "short"
-            ThaiDate$ = LTRIM$(STR$(d)) + " " + ThaiMonthName$(m, -1) + " " + RIGHT$(be, 2)
-        CASE "numeric"
-            ThaiDate$ = RIGHT$("0" + LTRIM$(STR$(d)), 2) + "/" + RIGHT$("0" + LTRIM$(STR$(m)), 2) + "/" + be
-        CASE ELSE
-            ThaiDate$ = LTRIM$(STR$(d)) + " " + ThaiMonthName$(m) + " " + be
-    END SELECT
+    ThaiDate$ = stDate$(isoDate, style)
 END FUNCTION
 
 ' Today as ThaiDate gives it.
@@ -133,20 +135,13 @@ END FUNCTION
 
 ' The Thai name of month 1 to 12: มกราคม, or ม.ค. when short is -1.
 FUNCTION ThaiMonthName$ (month AS LONG, OPTIONAL short AS LONG = 0)
-    DIM names AS STRING
-    IF month < 1 OR month > 12 THEN ThaiMonthName$ = "": EXIT FUNCTION
-    IF short THEN
-        names = "ม.ค.|ก.พ.|มี.ค.|เม.ย.|พ.ค.|มิ.ย.|ก.ค.|ส.ค.|ก.ย.|ต.ค.|พ.ย.|ธ.ค."
-    ELSE
-        names = "มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม"
-    END IF
-    ThaiMonthName$ = stPart$(names, month)
+    ThaiMonthName$ = stMonthName$(month, short)
 END FUNCTION
 
-' The Thai name of a day of the week, 0 Sunday to 6 Saturday: อาทิตย์ ...
-FUNCTION ThaiWeekdayName$ (weekday AS LONG)
-    IF weekday < 0 OR weekday > 6 THEN ThaiWeekdayName$ = "": EXIT FUNCTION
-    ThaiWeekdayName$ = stPart$("อาทิตย์|จันทร์|อังคาร|พุธ|พฤหัสบดี|ศุกร์|เสาร์", weekday + 1)
+' The Thai name of a day of the week, 0 Sunday to 6 Saturday: อาทิตย์ ...,
+' or อา. จ. อ. พ. พฤ. ศ. ส. when short is -1.
+FUNCTION ThaiWeekdayName$ (weekday AS LONG, OPTIONAL short AS LONG = 0)
+    ThaiWeekdayName$ = stWeekdayName$(weekday, short)
 END FUNCTION
 
 ' The day of the week of a YYYY-MM-DD date, 0 Sunday to 6 Saturday; -1 when
@@ -158,12 +153,12 @@ END FUNCTION
 
 ' 2026 is 2569 in the Buddhist era.
 FUNCTION BuddhistYear& (year AS LONG)
-    BuddhistYear& = year + 543
+    BuddhistYear& = stBuddhistYear&(year)
 END FUNCTION
 
 ' 2569 (Buddhist era) is 2026.
 FUNCTION ChristianYear& (year AS LONG)
-    ChristianYear& = year - 543
+    ChristianYear& = stChristianYear&(year)
 END FUNCTION
 
 '-------------------------------------------------------------------------------
@@ -175,20 +170,20 @@ END FUNCTION
 FUNCTION ThaiIdValid% (id AS STRING)
     DIM d AS STRING, i AS LONG, sum AS LONG
     ThaiIdValid% = 0
-    d = stOnlyDigits$(id)
-    IF LEN(d) <> 13 OR LEN(stOnlyDigits$(id)) + stCount(id, "-") + stCount(id, " ") <> LEN(id) THEN EXIT FUNCTION
+    d = stDashed$(id)
+    IF LEN(d) <> 13 THEN EXIT FUNCTION
     FOR i = 1 TO 12
-        sum = sum + VAL(MID$(d, i, 1)) * (14 - i)
+        sum = sum + (ASC(d, i) - 48) * (14 - i)
     NEXT
-    IF (11 - sum MOD 11) MOD 10 = VAL(RIGHT$(d, 1)) THEN ThaiIdValid% = -1
+    IF (11 - sum MOD 11) MOD 10 = ASC(d, 13) - 48 THEN ThaiIdValid% = -1
 END FUNCTION
 
 ' A 13-digit ID as it is printed on the card: 1-1111-11111-11-9. Anything
 ' else comes back as it was.
 FUNCTION ThaiIdFormat$ (id AS STRING)
     DIM d AS STRING
-    d = stOnlyDigits$(id)
-    IF LEN(d) <> 13 OR LEN(d) + stCount(id, "-") + stCount(id, " ") <> LEN(id) THEN ThaiIdFormat$ = id: EXIT FUNCTION
+    d = stDashed$(id)
+    IF LEN(d) <> 13 THEN ThaiIdFormat$ = id: EXIT FUNCTION
     ThaiIdFormat$ = LEFT$(d, 1) + "-" + MID$(d, 2, 4) + "-" + MID$(d, 6, 5) + "-" + MID$(d, 11, 2) + "-" + RIGHT$(d, 1)
 END FUNCTION
 
@@ -204,43 +199,34 @@ END FUNCTION
 ' Make the QR code from the text with any QR maker.
 '   PromptPayPayload("081-234-5678", 100)
 FUNCTION PromptPayPayload$ (target AS STRING, OPTIONAL amount AS DOUBLE = 0)
-    DIM t AS STRING, d AS STRING, tag AS STRING, p AS STRING, baht AS DOUBLE, satang AS LONG
+    DIM t AS STRING, d AS STRING
     PromptPayPayload$ = ""
     t = ArabicDigits$(target)
-    d = stOnlyDigits$(t)
-    IF ThaiPhoneValid(t) AND LEN(stPhoneDigits$(t)) = 10 THEN
-        tag = "01": d = "0066" + MID$(stPhoneDigits$(t), 2)
-    ELSEIF ThaiIdValid(t) THEN
-        tag = "02"
-    ELSEIF LEN(d) = 15 AND LEN(d) + stCount(t, "-") + stCount(t, " ") = LEN(t) THEN
-        tag = "03"
+    d = stPhoneDigits$(t)
+    IF LEN(d) = 10 THEN
+        d = stTlv$("01", "0066" + MID$(d, 2))
     ELSE
-        EXIT FUNCTION
+        d = stDashed$(t)
+        IF LEN(d) = 15 THEN
+            d = stTlv$("03", d)
+        ELSEIF ThaiIdValid(d) THEN
+            d = stTlv$("02", d)
+        ELSE
+            EXIT FUNCTION
+        END IF
     END IF
-    IF NOT stMoney(amount, baht, satang) THEN EXIT FUNCTION
-    IF amount > 0 AND baht = 0 AND satang = 0 THEN EXIT FUNCTION
-    IF baht >= 10000000000# THEN EXIT FUNCTION ' the field of the amount has 13 characters
-    p = stTlv$("00", "01")
-    IF amount > 0 THEN p = p + stTlv$("01", "12") ELSE p = p + stTlv$("01", "11")
-    p = p + stTlv$("29", stTlv$("00", "A000000677010111") + stTlv$(tag, d))
-    p = p + stTlv$("58", "TH") + stTlv$("53", "764")
-    IF amount > 0 THEN
-        p = p + stTlv$("54", stDigits$(baht) + "." + RIGHT$("0" + stDigits$(satang), 2))
-    END IF
-    p = p + "6304"
-    PromptPayPayload$ = p + RIGHT$("000" + HEX$(Crc16Ccitt&(p)), 4)
+    PromptPayPayload$ = stPayment$(stTlv$("29", stTlv$("00", "A000000677010111") + d), amount, "")
 END FUNCTION
 
 ' The CRC-16/CCITT-FALSE of text (start FFFF, polynomial 1021), as QR
 ' payments use it.
 FUNCTION Crc16Ccitt& (text AS STRING)
-    DIM c AS LONG, i AS LONG, k AS LONG
+    DIM c AS LONG, i AS LONG, x AS LONG
     c = &HFFFF&
     FOR i = 1 TO LEN(text)
-        c = c XOR (ASC(text, i) * 256)
-        FOR k = 1 TO 8
-            IF c AND &H8000& THEN c = ((c * 2) XOR &H1021&) AND &HFFFF& ELSE c = (c * 2) AND &HFFFF&
-        NEXT
+        ' the eight steps of a byte at once
+        x = (c \ 256) XOR ASC(text, i): x = x XOR (x \ 16)
+        c = ((c * 256) XOR (x * 4096) XOR (x * 32) XOR x) AND &HFFFF&
     NEXT
     Crc16Ccitt& = c
 END FUNCTION
@@ -252,29 +238,20 @@ END FUNCTION
 ' -1 when phone is a Thai number: 10 digits for mobiles (06, 08, 09), 9 for
 ' fixed lines; +66 in front is allowed. Dashes, spaces and brackets too.
 FUNCTION ThaiPhoneValid% (phone AS STRING)
-    DIM d AS STRING
-    d = stPhoneDigits$(phone)
-    ThaiPhoneValid% = 0
-    IF LEFT$(d, 1) <> "0" THEN EXIT FUNCTION
-    SELECT CASE MID$(d, 2, 1)
-        CASE "6", "8", "9": IF LEN(d) = 10 THEN ThaiPhoneValid% = -1
-        CASE "0", "1": ' no area code 0 or 1
-        CASE ELSE: IF LEN(d) = 9 THEN ThaiPhoneValid% = -1
-    END SELECT
+    ThaiPhoneValid% = (stPhoneDigits$(phone) <> "")
 END FUNCTION
 
 ' A Thai phone number written the usual way: 081-234-5678, 02-123-4567,
 ' 053-123-456. One that is not valid comes back as it was.
 FUNCTION ThaiPhoneFormat$ (phone AS STRING)
     DIM d AS STRING
-    IF NOT ThaiPhoneValid(phone) THEN ThaiPhoneFormat$ = phone: EXIT FUNCTION
     d = stPhoneDigits$(phone)
-    IF LEN(d) = 10 THEN
-        ThaiPhoneFormat$ = LEFT$(d, 3) + "-" + MID$(d, 4, 3) + "-" + RIGHT$(d, 4)
+    IF d = "" THEN
+        ThaiPhoneFormat$ = phone
     ELSEIF MID$(d, 2, 1) = "2" THEN
         ThaiPhoneFormat$ = LEFT$(d, 2) + "-" + MID$(d, 3, 3) + "-" + RIGHT$(d, 4)
     ELSE
-        ThaiPhoneFormat$ = LEFT$(d, 3) + "-" + MID$(d, 4, 3) + "-" + RIGHT$(d, 3)
+        ThaiPhoneFormat$ = LEFT$(d, 3) + "-" + MID$(d, 4, 3) + "-" + MID$(d, 7)
     END IF
 END FUNCTION
 
@@ -285,24 +262,7 @@ END FUNCTION
 ' The number of columns text takes on screen: vowels above and below the
 ' line and tone marks take none. ThaiWidth("น้ำ") is 2, LEN gives 9.
 FUNCTION ThaiWidth& (text AS STRING)
-    DIM i AS LONG, n AS LONG, a AS LONG
-    i = 1
-    DO WHILE i <= LEN(text)
-        a = ASC(text, i)
-        IF a < &H80 THEN
-            n = n + 1: i = i + 1
-        ELSEIF a >= &HF0 THEN
-            n = n + 1: i = i + 4
-        ELSEIF a >= &HE0 THEN
-            IF NOT stIsMark(text, i) THEN n = n + 1
-            i = i + 3
-        ELSEIF a >= &HC0 THEN
-            n = n + 1: i = i + 2
-        ELSE
-            i = i + 1 ' a byte that does not start a character
-        END IF
-    LOOP
-    ThaiWidth& = n
+    ThaiWidth& = stWidth&(text)
 END FUNCTION
 
 ' text with spaces after it up to width columns (ThaiWidth): for tables of
@@ -328,25 +288,7 @@ END FUNCTION
 ' with < and >: the vowels written before a consonant (เ แ โ ใ ไ) go after it,
 ' and tone marks count only when the rest is equal.
 FUNCTION ThaiSortKey$ (text AS STRING)
-    DIM stem AS STRING, tones AS STRING, i AS LONG, c AS STRING, nx AS STRING
-    i = 1
-    DO WHILE i <= LEN(text)
-        c = stChar$(text, i)
-        IF stIsLeading(c) AND i + LEN(c) <= LEN(text) THEN
-            nx = stChar$(text, i + LEN(c))
-            IF stIsConsonant(nx) THEN
-                stem = stem + nx + c: tones = tones + "00": i = i + LEN(c) + LEN(nx): _CONTINUE
-            END IF
-        END IF
-        IF stIsTone(c) THEN
-            tones = tones + c
-        ELSE
-            stem = stem + c
-            tones = tones + "0"
-        END IF
-        i = i + LEN(c)
-    LOOP
-    ThaiSortKey$ = stem + CHR$(1) + tones
+    ThaiSortKey$ = stSortKey$(text)
 END FUNCTION
 
 ' -1 when a comes before b in Thai dictionary order, 1 after, 0 the same.
@@ -422,28 +364,19 @@ END FUNCTION
 
 ' A whole number >= 0 as its digits, without STR$'s exponent for large ones.
 FUNCTION stDigits$ (n AS DOUBLE)
-    DIM r AS STRING, x AS DOUBLE, q AS DOUBLE
-    x = INT(n)
-    IF x < 1 THEN stDigits$ = "0": EXIT FUNCTION
-    DO WHILE x >= 1
-        q = INT(x / 10)
-        r = CHR$(48 + (x - q * 10)) + r
-        x = q
-    LOOP
-    stDigits$ = r
+    DIM whole AS _INTEGER64
+    whole = INT(n)
+    stDigits$ = LTRIM$(STR$(whole))
 END FUNCTION
 
 ' Digits (no leading zeros) in words; millions repeat ล้าน.
 FUNCTION stWords$ (d AS STRING)
-    DIM hi AS STRING, lo AS STRING, r AS STRING
-    IF LEN(d) > 6 THEN
-        hi = LEFT$(d, LEN(d) - 6): lo = RIGHT$(d, 6)
-        r = stWords$(hi) + "ล้าน"
-        IF VAL(lo) > 0 THEN r = r + stSix$(lo, -1)
-        stWords$ = r
-    ELSE
-        stWords$ = stSix$(d, 0)
-    END IF
+    DIM lo AS STRING, r AS STRING
+    IF LEN(d) <= 6 THEN stWords$ = stSix$(d, 0): EXIT FUNCTION
+    lo = RIGHT$(d, 6)
+    r = stWords$(LEFT$(d, LEN(d) - 6)) + "ล้าน"
+    IF lo <> "000000" THEN r = r + stSix$(lo, -1)
+    stWords$ = r
 END FUNCTION
 
 ' Up to six digits in words. A 1 in the units is เอ็ด when anything comes
@@ -452,158 +385,90 @@ FUNCTION stSix$ (d AS STRING, more AS LONG)
     DIM r AS STRING, i AS LONG, place AS LONG, n AS LONG, before AS LONG
     before = more
     FOR i = 1 TO LEN(d)
-        n = VAL(MID$(d, i, 1)): place = LEN(d) - i
+        n = ASC(d, i) - 48: place = LEN(d) - i
         IF n > 0 THEN
-            SELECT CASE place
-                CASE 0
-                    IF n = 1 AND before THEN r = r + "เอ็ด" ELSE r = r + stPart$("หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า", n)
-                CASE 1
-                    IF n = 2 THEN
-                        r = r + "ยี่"
-                    ELSEIF n > 2 THEN
-                        r = r + stPart$("หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า", n)
-                    END IF
-                    r = r + "สิบ"
-                CASE ELSE
-                    r = r + stPart$("หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า", n) + stPart$("ร้อย|พัน|หมื่น|แสน", place - 1)
-            END SELECT
+            IF n = 1 AND place = 0 AND before <> 0 THEN
+                r = r + "เอ็ด"
+            ELSEIF n = 2 AND place = 1 THEN
+                r = r + "ยี่"
+            ELSEIF n > 1 OR place <> 1 THEN
+                r = r + stPart$("หนึ่ง|สอง|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า", n)
+            END IF
+            IF place > 0 THEN r = r + stPart$("สิบ|ร้อย|พัน|หมื่น|แสน", place)
             before = -1
         END IF
     NEXT
     stSix$ = r
 END FUNCTION
 
-' Part n (from 1) of a list separated by |.
-FUNCTION stPart$ (list AS STRING, n AS LONG)
-    DIM p AS LONG, q AS LONG, k AS LONG
-    p = 1
-    FOR k = 1 TO n - 1
-        p = INSTR(p, list, "|") + 1
-        IF p = 1 THEN stPart$ = "": EXIT FUNCTION
-    NEXT
-    q = INSTR(p, list, "|"): IF q = 0 THEN q = LEN(list) + 1
-    stPart$ = MID$(list, p, q - p)
-END FUNCTION
-
+' A field of a payment code: its number, the length in two digits, the value.
 FUNCTION stTlv$ (id AS STRING, value AS STRING)
     stTlv$ = id + RIGHT$("0" + LTRIM$(STR$(LEN(value))), 2) + value
 END FUNCTION
 
+' The text of a payment code: account is the field that says who is paid, extra stands
+' after the amount. "" when the amount is not right.
+FUNCTION stPayment$ (account AS STRING, amount AS DOUBLE, extra AS STRING)
+    DIM p AS STRING, baht AS DOUBLE, satang AS LONG
+    stPayment$ = ""
+    IF NOT stMoney(amount, baht, satang) THEN EXIT FUNCTION
+    IF amount > 0 AND baht = 0 AND satang = 0 THEN EXIT FUNCTION
+    IF baht >= 10000000000# THEN EXIT FUNCTION ' the field of the amount has 13 characters
+    p = stTlv$("00", "01")
+    IF amount > 0 THEN p = p + stTlv$("01", "12") ELSE p = p + stTlv$("01", "11")
+    p = p + account + stTlv$("58", "TH") + stTlv$("53", "764")
+    IF amount > 0 THEN p = p + stTlv$("54", stDigits$(baht) + "." + RIGHT$("0" + stDigits$(satang), 2))
+    p = p + extra + "6304"
+    stPayment$ = p + RIGHT$("000" + HEX$(Crc16Ccitt&(p)), 4)
+END FUNCTION
+
+' The digits of text.
 FUNCTION stOnlyDigits$ (text AS STRING)
-    DIM r AS STRING, i AS LONG, c AS STRING
+    DIM r AS STRING, i AS LONG, a AS LONG
     FOR i = 1 TO LEN(text)
-        c = MID$(text, i, 1)
-        IF c >= "0" AND c <= "9" THEN r = r + c
+        a = ASC(text, i)
+        IF a >= 48 AND a <= 57 THEN r = r + CHR$(a)
     NEXT
     stOnlyDigits$ = r
 END FUNCTION
 
-FUNCTION stCount& (text AS STRING, c AS STRING)
-    DIM i AS LONG, n AS LONG
+' The digits of a number that is written with dashes and spaces, "" when text has
+' anything else in it.
+FUNCTION stDashed$ (text AS STRING)
+    DIM r AS STRING, i AS LONG, a AS LONG
     FOR i = 1 TO LEN(text)
-        IF MID$(text, i, 1) = c THEN n = n + 1
+        a = ASC(text, i)
+        IF a >= 48 AND a <= 57 THEN
+            r = r + CHR$(a)
+        ELSEIF a <> 45 AND a <> 32 THEN
+            stDashed$ = "": EXIT FUNCTION
+        END IF
     NEXT
-    stCount& = n
+    stDashed$ = r
 END FUNCTION
 
-' The digits of a phone number, with +66 / 66 in front made 0; "" when it
-' has letters.
+' The 9 or 10 digits of a Thai phone number, with +66 or 66 in front made 0; "" when it
+' is not one.
 FUNCTION stPhoneDigits$ (phone AS STRING)
-    DIM t AS STRING, i AS LONG, c AS STRING, d AS STRING
+    DIM t AS STRING, i AS LONG, a AS LONG, d AS STRING, size AS LONG
+    stPhoneDigits$ = ""
     t = LTRIM$(RTRIM$(ArabicDigits$(phone)))
     FOR i = 1 TO LEN(t)
-        c = MID$(t, i, 1)
-        IF c >= "0" AND c <= "9" THEN
-            d = d + c
-        ELSEIF INSTR(" -()+.", c) = 0 THEN
-            stPhoneDigits$ = "": EXIT FUNCTION
-        ELSEIF c = "+" AND i > 1 THEN
-            stPhoneDigits$ = "": EXIT FUNCTION
+        a = ASC(t, i)
+        IF a >= 48 AND a <= 57 THEN
+            d = d + CHR$(a)
+        ELSEIF INSTR(" -().", CHR$(a)) = 0 AND NOT (a = 43 AND i = 1) THEN
+            EXIT FUNCTION
         END IF
     NEXT
     IF LEFT$(t, 1) = "+" OR (LEFT$(d, 2) = "66" AND (LEN(d) = 11 OR LEN(d) = 10)) THEN
-        IF LEFT$(d, 2) <> "66" THEN stPhoneDigits$ = "": EXIT FUNCTION
+        IF LEFT$(d, 2) <> "66" THEN EXIT FUNCTION
         d = "0" + MID$(d, 3)
     END IF
-    stPhoneDigits$ = d
-END FUNCTION
-
-' Reads YYYY-MM-DD, also with a time after it ("2026-12-14 09:00"); -1 when it
-' is a real date.
-FUNCTION stParseDate% (iso AS STRING, y AS LONG, m AS LONG, d AS LONG)
-    DIM t AS STRING, dim1 AS LONG
-    stParseDate% = 0
-    t = LTRIM$(RTRIM$(iso))
-    IF LEN(t) < 10 THEN EXIT FUNCTION
-    IF MID$(t, 5, 1) <> "-" OR MID$(t, 8, 1) <> "-" THEN EXIT FUNCTION
-    IF LEN(t) > 10 AND MID$(t, 11, 1) <> " " AND MID$(t, 11, 1) <> "T" THEN EXIT FUNCTION
-    IF LEN(stOnlyDigits$(LEFT$(t, 4) + MID$(t, 6, 2) + MID$(t, 9, 2))) <> 8 THEN EXIT FUNCTION
-    y = VAL(LEFT$(t, 4)): m = VAL(MID$(t, 6, 2)): d = VAL(MID$(t, 9, 2))
-    IF m < 1 OR m > 12 OR d < 1 THEN EXIT FUNCTION
-    dim1 = VAL(stPart$("31|28|31|30|31|30|31|31|30|31|30|31", m))
-    IF m = 2 AND ((y MOD 4 = 0 AND y MOD 100 <> 0) OR y MOD 400 = 0) THEN dim1 = 29
-    IF d > dim1 THEN EXIT FUNCTION
-    stParseDate% = -1
-END FUNCTION
-
-' 0 Sunday to 6 Saturday (Sakamoto).
-FUNCTION stWeekday% (y AS LONG, m AS LONG, d AS LONG)
-    DIM yy AS LONG, t AS LONG
-    yy = y: IF m < 3 THEN yy = yy - 1
-    t = VAL(stPart$("0|3|2|5|0|3|5|1|4|6|2|4", m))
-    stWeekday% = (yy + yy \ 4 - yy \ 100 + yy \ 400 + t + d) MOD 7
-END FUNCTION
-
-' The UTF-8 character that starts at byte i.
-FUNCTION stChar$ (text AS STRING, i AS LONG)
-    DIM a AS LONG, n AS LONG
-    a = ASC(text, i)
-    IF a < &H80 THEN
-        n = 1
-    ELSEIF a >= &HF0 THEN
-        n = 4
-    ELSEIF a >= &HE0 THEN
-        n = 3
-    ELSEIF a >= &HC0 THEN
-        n = 2
-    ELSE
-        n = 1
-    END IF
-    stChar$ = MID$(text, i, n)
-END FUNCTION
-
-' -1 when the 3-byte character at i is a Thai mark above or below the line
-' (U+0E31, U+0E34 to U+0E3A, U+0E47 to U+0E4E).
-FUNCTION stIsMark% (text AS STRING, i AS LONG)
-    DIM b1 AS LONG, b2 AS LONG, b3 AS LONG
-    stIsMark% = 0
-    IF i + 2 > LEN(text) THEN EXIT FUNCTION
-    b1 = ASC(text, i): b2 = ASC(text, i + 1): b3 = ASC(text, i + 2)
-    IF b1 <> &HE0 THEN EXIT FUNCTION
-    IF b2 = &HB8 AND (b3 = &HB1 OR (b3 >= &HB4 AND b3 <= &HBA)) THEN stIsMark% = -1
-    IF b2 = &HB9 AND b3 >= &H87 AND b3 <= &H8E THEN stIsMark% = -1
-END FUNCTION
-
-' เ แ โ ใ ไ (U+0E40 to U+0E44)
-FUNCTION stIsLeading% (c AS STRING)
-    stIsLeading% = 0
-    IF LEN(c) = 3 THEN
-        IF ASC(c, 1) = &HE0 AND ASC(c, 2) = &HB9 AND ASC(c, 3) >= &H80 AND ASC(c, 3) <= &H84 THEN stIsLeading% = -1
-    END IF
-END FUNCTION
-
-' ก to ฮ (U+0E01 to U+0E2E)
-FUNCTION stIsConsonant% (c AS STRING)
-    stIsConsonant% = 0
-    IF LEN(c) = 3 THEN
-        IF ASC(c, 1) = &HE0 AND ASC(c, 2) = &HB8 AND ASC(c, 3) >= &H81 AND ASC(c, 3) <= &HAE THEN stIsConsonant% = -1
-    END IF
-END FUNCTION
-
-' ่ ้ ๊ ๋ (U+0E48 to U+0E4B)
-FUNCTION stIsTone% (c AS STRING)
-    stIsTone% = 0
-    IF LEN(c) = 3 THEN
-        IF ASC(c, 1) = &HE0 AND ASC(c, 2) = &HB9 AND ASC(c, 3) >= &H88 AND ASC(c, 3) <= &H8B THEN stIsTone% = -1
-    END IF
+    size = 9 ' fixed lines
+    SELECT CASE LEFT$(d, 2)
+        CASE "06", "08", "09": size = 10
+        CASE "00", "01": EXIT FUNCTION ' no area code 0 or 1
+    END SELECT
+    IF LEN(d) = size AND LEFT$(d, 1) = "0" THEN stPhoneDigits$ = d
 END FUNCTION

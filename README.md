@@ -2,8 +2,9 @@
 
 Thai text and data for [QBNex](https://github.com/thirawat27/QBNex), as plain BASIC functions:
 baht in words, Buddhist-era dates, Thai ID and tax number checks, PromptPay QR payloads, Thai
-digits, phone numbers, the width of Thai text on screen, and Thai dictionary order. Written
-entirely in QBNex BASIC: one file, no native library, the same on Windows, Linux and macOS.
+digits, phone numbers, the width of Thai text on screen, and Thai dictionary order. Also words and
+lines of Thai text, reading numbers and dates back, provinces and banks, cleaning, romanization and
+soundex, each in a module of its own. Written entirely in QBNex BASIC: no native library, the same on Windows, Linux and macOS.
 
 [ภาษาไทย](README.th.md)
 
@@ -31,17 +32,17 @@ What [`receipt`](examples/receipt.bas) prints: Thai text in columns, the total i
 Buddhist era.
 
 ```text
-ร้านกาแฟริมทาง   วันพุธที่ 23 ธันวาคม พ.ศ. 2569
+Coffee shop   วันพุธที่ 23 ธันวาคม พ.ศ. 2569
 ----------------------------------------
-รายการ             จำนวน           บาท
+Item              Pieces          Baht
 กาแฟเย็น                2         90.00
 ชาไทย                  1         40.00
 ขนมปังปิ้ง                3         76.50
 น้ำเปล่า                 2         20.00
 ----------------------------------------
-รวม                             226.50
+Total                           226.50
 (สองร้อยยี่สิบหกบาทห้าสิบสตางค์)
-โทร 081-234-5678  เลขผู้เสียภาษี 1-2345-67890-12-1
+Tel. 081-234-5678  Tax ID 1-2345-67890-12-1
 ```
 
 [`promptpay`](examples/promptpay.bas) checks the number and makes the text of a PromptPay QR code:
@@ -57,8 +58,11 @@ To: 081-234-5678
 
 | | |
 |---|---|
-| [receipt](examples/receipt.bas) | a Thai receipt: a table that lines up, the total in words, the date in the Buddhist era |
+| [receipt](examples/receipt.bas) | a receipt with Thai items: a table that lines up, the total in words, the date in the Buddhist era |
 | [promptpay](examples/promptpay.bas) | checks a mobile number or ID and prints the text of a PromptPay QR code |
+| [invoice](examples/invoice.bas) | an order typed by a customer read back, VAT and withholding tax, a bill QR code |
+| [reader](examples/reader.bas) | splits Thai text into words, wraps it, romanizes it |
+| [qr-bill](examples/with-packages/qr-bill.bas) | the QR picture of a bill, with [codemark](https://github.com/thirawat27/codemark) |
 
 ## Money and numbers in words
 
@@ -73,6 +77,18 @@ To: 081-234-5678
 `ThaiMoney` and `BahtText` round to the satang; `BahtText` writes `เอ็ด` for a 1 in the units after other digits
 (`สิบเอ็ด`, `หนึ่งร้อยเอ็ด`, `หนึ่งล้านเอ็ด`), as on cheques, and starts negative amounts with `ลบ`.
 
+With `'$IMPORT:'siamtext_numbers'`:
+
+| | |
+|---|---|
+| `ThaiNumberValue("สองพันยี่สิบเอ็ด")` | 2021; also `๑.๕ ล้าน` and `ห้าสิบบาทยี่สิบห้าสตางค์`. `ThaiNumberValid` says whether it is a number |
+| `ThaiDecimalText(3.14)` | `สามจุดหนึ่งสี่` |
+| `ThaiShortNumber(1250000)` | `1.25 ล้าน` |
+| `ThaiOrdinal(3)` | `ที่สาม` |
+| `BahtTextEnglish(1250.5)` | `One Thousand Two Hundred Fifty Baht and Fifty Satang` |
+| `ThaiCount("แมว", 3)` | `แมว 3 ตัว` |
+| `ThaiVat(199.5)` | 13.97; `ThaiVatInside(107)` is 7, `ThaiWithholding(10000, 3)` is 300 |
+
 ## Dates
 
 Dates are `YYYY-MM-DD` in the Christian era, as `datetime` and databases keep them; siamtext
@@ -84,10 +100,22 @@ writes them in the Buddhist era.
 | `"full"` | `วันจันทร์ที่ 14 ธันวาคม พ.ศ. 2569` |
 | `"short"` | `14 ธ.ค. 69` |
 | `"numeric"` | `14/12/2569` |
+| `"day"` | `14 ธันวาคม` |
 
 Also `ThaiToday([style$])`, `TodayIso`, `ThaiMonthName(12, [short])`, `ThaiWeekdayName(1)`,
 `WeekdayOf("2026-12-14")` (0 Sunday to 6 Saturday), `BuddhistYear(2026)` and
 `ChristianYear(2569)`. A date that does not exist (`2023-02-29`) gives `""`.
+
+With `'$IMPORT:'siamtext_dates'` also dates read back:
+
+```basic
+'$IMPORT:'siamtext_dates'
+PRINT ThaiDateParse("14 ธ.ค. 69")                       ' 2026-12-14
+PRINT ThaiRelativeDate("2026-12-14", "2026-12-10")     ' อีก 4 วัน
+PRINT ThaiTimeText("14:30", "spoken")                  ' บ่ายสองโมงครึ่ง
+PRINT ThaiDateTime("2026-12-14 09:30")                ' 14 ธันวาคม 2569 เวลา 09.30 น.
+PRINT ThaiHoliday("2026-05-31")                        ' วันวิสาขบูชา
+```
 
 ## IDs and phone numbers
 
@@ -110,6 +138,26 @@ The result is the text of the QR code that Thai bank apps read (EMVCo, with its 
 picture from it with any QR maker. A target that is not a mobile number, an ID or tax number with the
 right check digit, or a 15-digit e-wallet number gives `""`: check it before you show a code. `Crc16Ccitt(text$)` is the check sum it uses.
 
+```basic
+'$IMPORT:'siamtext_pay'
+bill$ = PromptPayBill("099999999999990", "INV001", "", 100)   ' biller ID, reference, amount
+IF PromptPayValid(bill$) THEN PRINT PromptPayField(bill$, "ref1"), PromptPayField(bill$, "amount")
+```
+
+`PromptPayField` reads the code of a mobile number, ID, e-wallet, account or bill.
+
+## Provinces, postcodes and banks
+
+```basic
+'$IMPORT:'siamtext_data'
+code& = ThaiProvinceCode("จ.เชียงใหม่")                  ' 50
+PRINT ThaiProvince(code&, "en"), ThaiProvince(code&, "region")   ' Chiang Mai  ภาคเหนือ
+PRINT ThaiPostcodeValid("50200", code&)                ' -1
+PRINT ThaiBankCode("กสิกรไทย"), ThaiBank("004", "swift")  ' 004  KASITHBK
+PRINT ThaiAccountValid("004", "123-4-56789-0")         ' -1: it has the right number of digits
+PRINT ThaiMask("1-1111-11111-11-9")                    ' X-XXXX-XXXX1-11-9
+```
+
 ## Thai text on screen
 
 Vowels above and below the line and tone marks take no column of their own, so `LEN` and
@@ -120,6 +168,43 @@ Vowels above and below the line and tone marks take no column of their own, so `
 | `ThaiWidth("น้ำ")` | 2 (`LEN` gives 9: UTF-8 has 3 bytes for each Thai character) |
 | `ThaiPadRight(text$, 18)` | spaces after it up to 18 columns |
 | `ThaiPadLeft(text$, 8)` | spaces before it, for numbers |
+
+With `'$IMPORT:'siamtext_text'`:
+
+| | |
+|---|---|
+| `ThaiCut(text$, 18)` | cut to 18 columns, for a cell of a table |
+| `ThaiLeft(text$, 5)`, `ThaiRight`, `ThaiMid`, `ThaiLength` | count letters with their marks, and never cut one |
+| `ThaiClean(text$)` | marks in the right order and only once, `เเ` as `แ`, no zero-width characters |
+| `ThaiFromKeys("l;ylfu")` | `สวัสดี`, typed with the keyboard set to English; `ThaiToKeys` is the other way |
+| `ThaiToCp874(text$)`, `ThaiFromCp874(bytes$)` | for old files and receipt printers |
+
+## Words and lines
+
+Thai has no spaces between words. The module `siamtext_words` finds them with a list of 16,000 words:
+
+```basic
+'$IMPORT:'siamtext_words'
+REDIM w(1 TO 1) AS STRING
+n = ThaiWords("ฉันรักภาษาไทย", w())      ' 4: ฉัน รัก ภาษา ไทย
+PRINT ThaiWrap(text$, 40)               ' lines of up to 40 columns, broken between words
+ThaiAddWord "สยามเท็กซ์"                  ' a name it does not know
+```
+
+It is about as good as the ICU library; [the reference](docs/reference.md#words-and-lines) has the numbers.
+A program that measures text in pixels asks `ThaiBreaks` where a line may end, and
+`ThaiNextLetter`, `ThaiNextCluster` and `ThaiMarkAt` go through text
+[letter by letter](docs/reference.md#for-packages-and-programs-that-draw-text).
+
+## How Thai sounds
+
+`'$IMPORT:'siamtext_sound'`
+
+| | |
+|---|---|
+| `ThaiRomanize("เชียงใหม่", -1)` | `Chiangmai` (the Royal Thai General System, by rules: right for about 95 in 100 place names) |
+| `ThaiSyllables("พัฒนาการ", s$())` | `พัฒ`, `นา`, `การ` |
+| `ThaiSoundex("รักษ์")` | `ร1000`, the same as for `รัก` |
 
 ## Thai dictionary order
 
@@ -135,7 +220,18 @@ key$ = ThaiSortKey(name$)            ' keep it in a database column and ORDER BY
 
 `กา ก่า กาน ก้าน เกม แกง โกง ไก่ ขนม ข้าว` is the order it gives.
 
-[docs/reference.md](docs/reference.md) has every function.
+## Limits
+
+- Text is UTF-8. Turn CP874 or TIS-620 into it with `ThaiFromCp874` first.
+- Words and romanization come from a word list and rules: names and new words can come out wrong. Do not
+  put a romanized name on a document without a look.
+- `ThaiIdValid`, `ThaiPhoneValid`, `ThaiAccountValid` and `ThaiPostcodeValid` check how a number is made,
+  not whether it exists.
+- `ThaiHoliday` has the Buddhist holidays of 2023 to 2027 and no days off in place of another;
+  `ThaiWithholding` does not know the tax rates.
+- `ThaiWidth` counts a Chinese or Japanese character or an emoji as one column.
+
+[docs/reference.md](docs/reference.md) has every function, [CHANGELOG.md](CHANGELOG.md) what each version changed.
 
 ## License
 

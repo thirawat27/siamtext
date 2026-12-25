@@ -1,13 +1,22 @@
 [package]
 name = "siamtext"
-version = "0.2.0"
+version = "1.0.0"
 description = "Thai text and data as plain BASIC functions: baht in words, Buddhist-era dates, Thai ID and tax number checks, PromptPay QR payloads, Thai digits, phone numbers, display width and dictionary order"
 license = "MIT"
 repository = "https://github.com/thirawat27/siamtext"
 homepage = "https://github.com/thirawat27/siamtext"
 keywords = ["thai", "baht", "promptpay", "buddhist-calendar", "localization"]
-qbnex = ">=2.6.2"
+qbnex = ">=2.7.0"
 abi = 1
 
 [modules]
 siamtext = "bas/siamtext.bas"
+siamtext_kit = "bas/siamtext_kit.bas"
+siamtext_clean = "bas/siamtext_clean.bas"
+siamtext_text = "bas/siamtext_text.bas"
+siamtext_words = "bas/siamtext_words.bas"
+siamtext_numbers = "bas/siamtext_numbers.bas"
+siamtext_dates = "bas/siamtext_dates.bas"
+siamtext_pay = "bas/siamtext_pay.bas"
+siamtext_data = "bas/siamtext_data.bas"
+siamtext_sound = "bas/siamtext_sound.bas"

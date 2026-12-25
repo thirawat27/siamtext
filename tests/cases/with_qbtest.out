@@ -1,0 +1,6 @@
+  ok    a line may end only between words
+  ok    text is cut between letters
+  ok    letters and clusters meet at the end
+  ok    wrapped lines fit
+
+4 tests: 4 passed (159 checks)
